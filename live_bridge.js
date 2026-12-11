@@ -15,7 +15,7 @@
       } catch {}
     }
     let lastErr;
-    const urls = [activeBridgeUrl, ...CANDATE_URLS.filter((u) => u !== activeBridgeUrl)];
+    const urls = [activeBridgeUrl, ...CANDIDATE_URLS.filter((u) => u !== activeBridgeUrl)];
     for (const base of urls) {
       try {
         const res = await fetch(`${base}${path}`, { ...options, targetAddressSpace: "loopback" });
@@ -121,6 +121,7 @@
               <button type="button" class="s-tab active" data-lv-filter="ALL">ทั้งหมด (200)</button>
               <button type="button" class="s-tab" data-lv-filter="UNAPPLIED" id="tabLvUnapplied">🟡 ยังไม่ปรับ</button>
               <button type="button" class="s-tab" data-lv-filter="APPLIED" id="tabLvApplied">🟢 ปรับแล้ว</button>
+              <button type="button" class="s-tab" data-lv-filter="DIAG" id="tabLvDiag">ℹ️ ตรวจสอบอย่างเดียว</button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input type="search" id="lvSearchInput" placeholder="ค้นหารหัสหรือชื่อ เช่น FPS-A.6, DNS..." style="padding:6px 10px;border:1px solid var(--border-subtle);border-radius:6px;font-size:12.5px;" />
@@ -178,13 +179,19 @@
         fixCmd: item.command,
         proofLocked: !!item.proofLocked,
         current: live ? live.current : item.originalVal,
-        applied: live ? !!live.applied : !!item.approved
+        diagnostic: live ? !!live.diagnostic : false,
+        applied: live ? (!!live.applied && !live.diagnostic) : !!item.approved
       };
     });
   }
 
-  function buildGroupedSectionHtml(list, isAppliedGroup) {
+  function buildGroupedSectionHtml(list, mode) {
     if (!list.length) return `<p class="pt-empty-note">ไม่มีรายการในหมวดนี้</p>`;
+    const palette = {
+      applied: { border: "var(--status-ok-border)", bg: "var(--status-ok-bg)", pill: "pill-ok", label: "🟢 ปรับแล้ว" },
+      unapplied: { border: "var(--status-warn-border)", bg: "var(--status-warn-bg)", pill: "pill-warn", label: "🟡 ยังไม่ปรับ" },
+      diag: { border: "var(--border-subtle)", bg: "var(--surface-muted)", pill: "pill-neutral", label: "ℹ️ ตรวจสอบอย่างเดียว" }
+    }[mode];
     const bySec = new Map();
     list.forEach((r) => {
       const key = `${r.domain} — ${r.secTitle}`;
@@ -201,31 +208,32 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;padding:8px;">
             ${rows
-              .map(
-                (r) => `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;border:1px solid ${
-                isAppliedGroup ? "var(--status-ok-border)" : "var(--status-warn-border)"
-              };background:${isAppliedGroup ? "var(--status-ok-bg)" : "var(--status-warn-bg)"};">
+              .map((r) => {
+                let action = "";
+                if (mode === "applied") {
+                  action = `<span style="font-size:12px;font-weight:700;color:var(--status-ok-text);white-space:nowrap;">✓ ตรงเกณฑ์</span>`;
+                } else if (mode === "unapplied") {
+                  action = r.proofLocked
+                    ? `<span style="font-size:12px;white-space:nowrap;">🔒 ต้องผ่าน Proof-Gate</span>`
+                    : `<button type="button" class="btn btn-sm btn-primary" data-lv-fix="${r.code}">ปรับค่านี้ทันที</button>`;
+                } else {
+                  action = `<span style="font-size:12px;white-space:nowrap;">ไม่มีค่าให้ปรับ</span>`;
+                }
+                return `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;border:1px solid ${palette.border};background:${palette.bg};">
                 <div style="min-width:0;flex:1;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <span class="param-code">${r.code}</span>
                     <strong style="font-size:13px;">${r.name}</strong>
-                    <span class="pill ${isAppliedGroup ? "pill-ok" : "pill-warn"}">${
-                  isAppliedGroup ? "🟢 ปรับแล้ว" : "🟡 ยังไม่ปรับ"
-                }</span>
+                    <span class="pill ${palette.pill}">${palette.label}</span>
                   </div>
                   <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;font-family:var(--font-mono);">
-                    ค่าจริงในเครื่อง: <strong>${r.current}</strong> &nbsp;|&nbsp; ค่าเป้าหมาย: <strong>${r.target}</strong>
+                    ค่าจริงในเครื่อง: <strong>${r.current}</strong>${mode === "diag" ? "" : ` &nbsp;|&nbsp; ค่าเป้าหมาย: <strong>${r.target}</strong>`}
                   </div>
                 </div>
-                ${
-                  isAppliedGroup
-                    ? `<span style="font-size:12px;font-weight:700;color:var(--status-ok-text);white-space:nowrap;">✓ ตรงเกณฑ์</span>`
-                    : `<button type="button" class="btn btn-sm btn-primary" data-lv-fix="${r.code}">ปรับค่านี้ทันที</button>`
-                }
-              </div>
-            `
-              )
+                ${action}
+              </div>`;
+              })
               .join("")}
           </div>
         </div>
@@ -241,17 +249,19 @@
     if (modalSearch) {
       all = all.filter((r) => `${r.code} ${r.name} ${r.current} ${r.target} ${r.secTitle}`.toLowerCase().includes(modalSearch));
     }
-    const unappliedList = all.filter((r) => !r.applied);
-    const appliedList = all.filter((r) => r.applied);
+    const tweak = all.filter((r) => !r.diagnostic);
+    const unappliedList = tweak.filter((r) => !r.applied);
+    const appliedList = tweak.filter((r) => r.applied);
+    const diagList = all.filter((r) => r.diagnostic);
 
     let out = "";
     if (modalFilter === "ALL" || modalFilter === "UNAPPLIED") {
       out += `
         <div>
           <h4 style="margin:0 0 8px 0;padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:14px;">
-            🟡 หัวข้อที่ 1: รายการที่ยังไม่ปรับ / ค่าเดิมในเครื่อง (${unappliedList.length} รายการ)
+            🟡 รายการปรับค่าที่ยังไม่ปรับ (${unappliedList.length} รายการ)
           </h4>
-          ${buildGroupedSectionHtml(unappliedList, false)}
+          ${buildGroupedSectionHtml(unappliedList, "unapplied")}
         </div>
       `;
     }
@@ -259,9 +269,19 @@
       out += `
         <div>
           <h4 style="margin:0 0 8px 0;padding:8px 12px;border-radius:8px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:14px;">
-            🟢 หัวข้อที่ 2: รายการที่ปรับแล้ว / ค่าตรงเกณฑ์ (${appliedList.length} รายการ)
+            🟢 รายการปรับค่าที่ปรับแล้ว / ตรงเกณฑ์ (${appliedList.length} รายการ)
           </h4>
-          ${buildGroupedSectionHtml(appliedList, true)}
+          ${buildGroupedSectionHtml(appliedList, "applied")}
+        </div>
+      `;
+    }
+    if (modalFilter === "ALL" || modalFilter === "DIAG") {
+      out += `
+        <div>
+          <h4 style="margin:0 0 8px 0;padding:8px 12px;border-radius:8px;background:#e5e7eb;color:#374151;border:1px solid #d1d5db;font-size:14px;">
+            ℹ️ รายการตรวจสอบอย่างเดียว ไม่มีค่าให้ปรับ (${diagList.length} รายการ)
+          </h4>
+          ${buildGroupedSectionHtml(diagList, "diag")}
         </div>
       `;
     }
@@ -283,10 +303,15 @@
         const titleGroup = card.querySelector(".param-title-group");
         if (titleGroup) titleGroup.appendChild(badge);
       }
-      badge.className = `pt-live-machine-badge pill ${info.applied ? "pill-ok" : "pill-warn"}`;
-      badge.textContent = info.applied
-        ? `🟢 ปรับแล้ว (${info.current})`
-        : `🟡 ยังไม่ปรับ (ค่าจริง: ${info.current})`;
+      if (info.diagnostic) {
+        badge.className = "pt-live-machine-badge pill pill-neutral";
+        badge.textContent = `ℹ️ ตรวจสอบอย่างเดียว (ค่าจริง: ${info.current})`;
+      } else {
+        badge.className = `pt-live-machine-badge pill ${info.applied ? "pill-ok" : "pill-warn"}`;
+        badge.textContent = info.applied
+          ? `🟢 ปรับแล้ว (${info.current})`
+          : `🟡 ยังไม่ปรับ (ค่าจริง: ${info.current})`;
+      }
     });
   }
 
@@ -331,15 +356,11 @@
       const res = await bridgeFetch(`/api/apply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: item.id, name: item.name, command: item.command })
+        body: JSON.stringify({ id: item.id })
       });
       const data = await res.json();
       if (data && data.ok) {
-        item.audited = true;
-        item.approved = true;
-        if (typeof updateStats === "function") updateStats();
-        if (typeof renderSections === "function") renderSections();
-        notifyToast(`ปรับลง Windows สำเร็จ: ${item.name}`, item.id, false);
+        notifyToast(`สั่งปรับลง Windows แล้ว: ${item.name} (กำลังตรวจซ้ำ)`, item.id, false);
         await runLiveSystemCheck(false);
         return true;
       } else {
@@ -376,7 +397,7 @@
             const info = liveVerifyMap[item.id];
             if (info) {
               item.audited = true;
-              item.approved = !!info.applied;
+              item.approved = !!info.applied && !info.diagnostic;
             }
           });
         }
@@ -385,17 +406,20 @@
         decorateCardsWithLiveStatus();
 
         const all = getMerged200Items();
+        const diagCount = all.filter((r) => r.diagnostic).length;
         const appliedCount = all.filter((r) => r.applied).length;
-        const unappliedCount = all.length - appliedCount;
+        const unappliedCount = all.length - diagCount - appliedCount;
 
         const tabUn = document.getElementById("tabLvUnapplied");
         const tabAp = document.getElementById("tabLvApplied");
         if (tabUn) tabUn.textContent = `🟡 ยังไม่ปรับ (${unappliedCount})`;
         if (tabAp) tabAp.textContent = `🟢 ปรับแล้ว (${appliedCount})`;
+        const tabDg = document.getElementById("tabLvDiag");
+        if (tabDg) tabDg.textContent = `ℹ️ ตรวจสอบอย่างเดียว (${diagCount})`;
 
         const summary = document.getElementById("lvSummaryBanner");
         if (summary) {
-          summary.innerHTML = `<strong>ผลตรวจค่าจริงในเครื่องครบทั้ง 200 รายการ (เวลา ${data.timestamp}):</strong> 🟢 ปรับแล้ว <strong style="color:var(--status-ok-text);">${appliedCount} รายการ</strong> &nbsp;|&nbsp; 🟡 ยังไม่ปรับ <strong style="color:#b45309;">${unappliedCount} รายการ</strong>`;
+          summary.innerHTML = `<strong>ผลตรวจค่าจริงในเครื่องครบทั้ง 200 รายการ (เวลา ${data.timestamp}):</strong> 🟢 ปรับแล้ว <strong style="color:var(--status-ok-text);">${appliedCount} รายการ</strong> &nbsp;|&nbsp; 🟡 ยังไม่ปรับ <strong style="color:#b45309;">${unappliedCount} รายการ</strong> &nbsp;|&nbsp; ℹ️ ตรวจสอบอย่างเดียว <strong>${diagCount} รายการ</strong>`;
         }
         renderVerifyModalList();
 
@@ -411,9 +435,9 @@
   }
 
   async function autoFixAllUnapplied() {
-    const unapplied = getMerged200Items().filter((r) => !r.applied && !r.proofLocked);
+    const unapplied = getMerged200Items().filter((r) => !r.applied && !r.diagnostic && !r.proofLocked);
     if (!unapplied.length) {
-      notifyToast("รายการทั่วไปปรับติดครบหมดแล้ว!");
+      notifyToast("รายการที่ปรับได้ปรับติดครบหมดแล้ว!");
       return;
     }
     const btn = document.getElementById("btnAutoFixAllUnapplied");
@@ -421,18 +445,33 @@
       btn.disabled = true;
       btn.textContent = `⏳ กำลังปรับ ${unapplied.length} รายการ...`;
     }
+    let okCount = 0;
+    const failed = [];
     for (const row of unapplied) {
-      await bridgeFetch(`/api/apply`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: row.code, name: row.name, command: row.fixCmd })
-      });
+      try {
+        const res = await bridgeFetch(`/api/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: row.code })
+        });
+        const data = await res.json();
+        if (data && data.ok) okCount++;
+        else failed.push(row.code);
+      } catch {
+        failed.push(row.code);
+      }
     }
     if (btn) {
       btn.disabled = false;
       btn.textContent = "⚡ ปรับข้อที่ยังไม่ติดทั้งหมด";
     }
-    notifyToast(`สั่งปรับค่าที่เหลือ ${unapplied.length} รายการลง Windows เรียบร้อย!`);
+    notifyToast(
+      failed.length
+        ? `ปรับสำเร็จ ${okCount} รายการ, ไม่สำเร็จ ${failed.length} (${failed.slice(0, 5).join(", ")}${failed.length > 5 ? "..." : ""})`
+        : `ปรับสำเร็จครบ ${okCount} รายการ`,
+      "",
+      failed.length > 0
+    );
     await runLiveSystemCheck(true);
   }
 
@@ -457,7 +496,7 @@ document.addEventListener(
         const code = lvFixBtn.getAttribute("data-lv-fix");
         const row = getMerged200Items().find((x) => x.code === code);
         if (row) {
-          await applySingleItemLive({ id: row.code, name: row.name, command: row.fixCmd }, lvFixBtn);
+          await applySingleItemLive({ id: row.code, name: row.name }, lvFixBtn);
           await runLiveSystemCheck(true);
         }
       }
