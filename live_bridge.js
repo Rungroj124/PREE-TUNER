@@ -5,17 +5,11 @@
   let liveVerifyMap = {};
   let modalFilter = "ALL";
   let modalSearch = "";
-  let firstConnected = false;
+  let isScanning = false;
 
   async function bridgeFetch(path, options = {}) {
-    if (window.location.port === "48920") {
-      try {
-        const sameRes = await fetch(path, options);
-        if (sameRes.ok) return sameRes;
-      } catch {}
-    }
     let lastErr;
-    const urls = [activeBridgeUrl, ...CANDATE_URLS.filter((u) => u !== activeBridgeUrl)];
+    const urls = [activeBridgeUrl, ...CANDIDATE_URLS.filter((u) => u !== activeBridgeUrl)];
     for (const base of urls) {
       try {
         const res = await fetch(`${base}${path}`, { ...options, targetAddressSpace: "loopback" });
@@ -107,7 +101,7 @@
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
     modal.innerHTML = `
-      <div class="modal-card modal-lg" style="max-width:960px;">
+      <div class="modal-card modal-lg" style="max-width:980px;max-height:90vh;display:flex;flex-direction:column;">
         <div class="modal-head">
           <div>
             <h3 id="lvTitle">ผลตรวจค่าจริงในเครื่องทั้งหมด 200 รายการ (แยกหัวข้อปรับแล้ว / ยังไม่ปรับ)</h3>
@@ -115,7 +109,7 @@
           </div>
           <button id="btnCloseLvModal" class="btn-icon" type="button" aria-label="ปิด">&times;</button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body" style="overflow:hidden;display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
             <div style="display:flex;gap:6px;flex-wrap:wrap;" id="lvFilterTabs">
               <button type="button" class="s-tab active" data-lv-filter="ALL">ทั้งหมด (200)</button>
@@ -124,12 +118,13 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input type="search" id="lvSearchInput" placeholder="ค้นหารหัสหรือชื่อ เช่น FPS-A.6, DNS..." style="padding:6px 10px;border:1px solid var(--border-subtle);border-radius:6px;font-size:12.5px;" />
+              <button type="button" id="btnRescanLiveModal" class="btn btn-sm btn-secondary">🔄 สแกนใหม่</button>
               <button type="button" id="btnCreateRestoreLive" class="btn btn-sm btn-secondary">💾 สร้างจุดกู้คืน</button>
               <button type="button" id="btnAutoFixAllUnapplied" class="btn btn-sm btn-primary">⚡ ปรับข้อที่ยังไม่ติดทั้งหมด</button>
             </div>
           </div>
           <div id="lvSummaryBanner" class="proof-result-box">กำลังอ่านค่าทั้ง 200 รายการจากเครื่อง...</div>
-          <div id="lvResultsList" style="display:flex;flex-direction:column;gap:14px;max-height:460px;overflow-y:auto;padding-right:4px;"></div>
+          <div id="lvResultsList" style="display:flex;flex-direction:column;gap:14px;max-height:58vh;overflow-y:auto;padding-right:6px;"></div>
         </div>
       </div>
     `;
@@ -149,6 +144,10 @@
     document.getElementById("lvSearchInput").addEventListener("input", (e) => {
       modalSearch = e.target.value.trim().toLowerCase();
       renderVerifyModalList();
+    });
+
+    document.getElementById("btnRescanLiveModal").addEventListener("click", () => {
+      runLiveSystemCheck(true);
     });
 
     document.getElementById("btnCreateRestoreLive").addEventListener("click", async () => {
@@ -218,11 +217,14 @@
                     ค่าจริงในเครื่อง: <strong>${r.current}</strong> &nbsp;|&nbsp; ค่าเป้าหมาย: <strong>${r.target}</strong>
                   </div>
                 </div>
-                ${
-                  isAppliedGroup
-                    ? `<span style="font-size:12px;font-weight:700;color:var(--status-ok-text);white-space:nowrap;">✓ ตรงเกณฑ์</span>`
-                    : `<button type="button" class="btn btn-sm btn-primary" data-lv-fix="${r.code}">ปรับค่านี้ทันที</button>`
-                }
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  ${
+                    isAppliedGroup
+                      ? `<span style="font-size:12px;font-weight:700;color:var(--status-ok-text);white-space:nowrap;">✓ ตรงเกณฑ์</span>`
+                      : `<button type="button" class="btn btn-sm btn-primary" data-lv-fix="${r.code}">ปรับค่านี้ทันที</button>`
+                  }
+                  <button type="button" class="btn btn-sm btn-secondary" data-lv-jump="${r.code}">ดูการ์ด</button>
+                </div>
               </div>
             `
               )
@@ -301,15 +303,10 @@
           badge.className = "pill pill-ok";
           badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${data.computer})`;
         }
-        if (!firstConnected) {
-          firstConnected = true;
-          await runLiveSystemCheck(false);
-        }
         return true;
       }
     } catch {
       bridgeOnline = false;
-      firstConnected = false;
       if (badge) {
         badge.className = "pill pill-warn";
         badge.textContent = "🟡 ยังไม่เชื่อมต่อ Live Bridge (กรุณาเปิด Start_Pree_Tuner_Live.bat)";
@@ -318,7 +315,7 @@
     return false;
   }
 
-  async function applySingleItemLive(item, btnEl) {
+  async function applySingleItemLive(item, btnEl, refreshModal = false) {
     if (!bridgeOnline) {
       notifyToast("กรุณาเปิดไฟล์ Start_Pree_Tuner_Live.bat ก่อนสั่งปรับค่า", item.id, true);
       return false;
@@ -337,10 +334,16 @@
       if (data && data.ok) {
         item.audited = true;
         item.approved = true;
+        if (liveVerifyMap[item.id]) {
+          liveVerifyMap[item.id].applied = true;
+        }
         if (typeof updateStats === "function") updateStats();
         if (typeof renderSections === "function") renderSections();
+        decorateCardsWithLiveStatus();
         notifyToast(`ปรับลง Windows สำเร็จ: ${item.name}`, item.id, false);
-        await runLiveSystemCheck(false);
+        if (refreshModal) {
+          await runLiveSystemCheck(true);
+        }
         return true;
       } else {
         notifyToast(`ปรับไม่สำเร็จ (${data.error || "ไม่รองรับบนเครื่องนี้"})`, item.id, true);
@@ -355,6 +358,8 @@
   }
 
   async function runLiveSystemCheck(openModal = true) {
+    if (isScanning) return;
+
     if (!bridgeOnline) {
       const ok = await checkBridgeConnection();
       if (!ok) {
@@ -363,8 +368,17 @@
       }
     }
 
+    isScanning = true;
     const checkBtn = document.getElementById("btnLiveSystemCheck");
-    if (checkBtn) checkBtn.textContent = "⏳ กำลังสแกนค่าจริงทั้ง 200 รายการ...";
+    const rescanBtn = document.getElementById("btnRescanLiveModal");
+    if (checkBtn) {
+      checkBtn.disabled = true;
+      checkBtn.textContent = "⏳ กำลังสแกนค่าจริงทั้ง 200 รายการ...";
+    }
+    if (rescanBtn) {
+      rescanBtn.disabled = true;
+      rescanBtn.textContent = "⏳ กำลังสแกน...";
+    }
 
     try {
       const res = await bridgeFetch(`/api/verify`);
@@ -406,7 +420,15 @@
     } catch (err) {
       notifyToast(`เกิดข้อผิดพลาดระหว่างอ่านค่าจริงจากเครื่อง (${err.message || ""})`, "", true);
     } finally {
-      if (checkBtn) checkBtn.textContent = "🔍 เช็คค่าจริงทั้ง 200 รายการ (แยกปรับแล้ว/ยังไม่ปรับ)";
+      isScanning = false;
+      if (checkBtn) {
+        checkBtn.disabled = false;
+        checkBtn.textContent = "🔍 เช็คค่าจริงทั้ง 200 รายการ (แยกปรับแล้ว/ยังไม่ปรับ)";
+      }
+      if (rescanBtn) {
+        rescanBtn.disabled = false;
+        rescanBtn.textContent = "🔄 สแกนใหม่";
+      }
     }
   }
 
@@ -436,6 +458,28 @@
     await runLiveSystemCheck(true);
   }
 
+  function jumpToCardByCode(code) {
+    const modal = document.getElementById("liveVerifyModal");
+    if (modal) modal.classList.add("hidden");
+
+    const cards = Array.from(document.querySelectorAll(".param-item"));
+    const targetCard = cards.find((card) => {
+      const codeEl = card.querySelector(".param-code");
+      return codeEl && codeEl.textContent.trim() === code;
+    });
+
+    if (targetCard) {
+      targetCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      const prevShadow = targetCard.style.boxShadow;
+      targetCard.style.boxShadow = "0 0 0 3px #f59e0b";
+      setTimeout(() => {
+        targetCard.style.boxShadow = prevShadow;
+      }, 2200);
+    } else {
+      notifyToast(`ไม่พบการ์ด ${code} ในตัวกรองปัจจุบัน (ลองเปลี่ยนตัวกรองด้านบนเป็น "ทั้งหมด")`, code, true);
+    }
+  }
+
   document.addEventListener(
     "click",
     async (e) => {
@@ -446,7 +490,7 @@
         if (item && !item.approved && !item.proofLocked) {
           e.stopImmediatePropagation();
           e.preventDefault();
-          await applySingleItemLive(item, approveBtn);
+          await applySingleItemLive(item, approveBtn, false);
         }
       }
 
@@ -455,9 +499,14 @@
         const code = lvFixBtn.getAttribute("data-lv-fix");
         const row = getMerged200Items().find((x) => x.code === code);
         if (row) {
-          await applySingleItemLive({ id: row.code, name: row.name, command: row.fixCmd }, lvFixBtn);
-          await runLiveSystemCheck(true);
+          await applySingleItemLive({ id: row.code, name: row.name, command: row.fixCmd }, lvFixBtn, true);
         }
+      }
+
+      const lvJumpBtn = e.target.closest("[data-lv-jump]");
+      if (lvJumpBtn) {
+        const code = lvJumpBtn.getAttribute("data-lv-jump");
+        if (code) jumpToCardByCode(code);
       }
     },
     true
