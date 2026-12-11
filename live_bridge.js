@@ -436,12 +436,14 @@
     await runLiveSystemCheck(true);
   }
 
-  document.addEventListener(
+document.addEventListener(
     "click",
     async (e) => {
-      const approveBtn = e.target.closest('[data-action="toggle-approve"]');
+      const approveBtn = e.target.closest('[data-action="approve"], [data-action="toggle-approve"]');
       if (approveBtn && typeof OPTIMIZATION_ITEMS !== "undefined") {
-        const id = approveBtn.getAttribute("data-id");
+        const id =
+          approveBtn.getAttribute("data-id") ||
+          approveBtn.closest("[data-id]")?.getAttribute("data-id");
         const item = OPTIMIZATION_ITEMS.find((x) => x.id === id);
         if (item && !item.approved && !item.proofLocked) {
           e.stopImmediatePropagation();
