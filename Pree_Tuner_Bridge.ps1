@@ -338,11 +338,26 @@ try {
 }
 
 Write-Host "[READY] เชื่อมต่อสำเร็จที่ $LocalhostPrefix (สิทธิ์ Administrator: พร้อมใช้งาน)" -ForegroundColor Green
-if (-not $HasLocalFiles) {
-    Write-Host "[SYNC] กำลังซิงก์หน้าเว็บล่าสุดจาก GitHub..." -ForegroundColor Cyan
+$RemoteBases = @(
+    "https://rungroj124.github.io/Pree-TUNER",
+    "https://rungroj124.github.io/Pree-Tuner",
+    "https://raw.githubusercontent.com/rungroj124/Pree-TUNER/main",
+    "https://raw.githubusercontent.com/rungroj124/Pree-Tuner/main"
+)
+function Fetch-WebAsset([string]$RelPath, [string]$DestPath) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    foreach ($rb in $RemoteBases) {
+        try {
+            Invoke-WebRequest -Uri "$rb/$RelPath" -OutFile $DestPath -UseBasicParsing -TimeoutSec 6 -ErrorAction Stop
+            if (Test-Path $DestPath -PathType Leaf) { return $true }
+        } catch {}
+    }
+    return $false
+}
+if (-not $HasLocalFiles) {
+    Write-Host "[SYNC] กำลังซิงก์หน้าเว็บล่าสุด..." -ForegroundColor Cyan
     foreach ($wf in @("index.html", "style.css", "app.js", "live_bridge.js")) {
-        try { Invoke-WebRequest -Uri "$RemoteBase/$wf" -OutFile (Join-Path $WwwCacheDir $wf) -UseBasicParsing -TimeoutSec 8 } catch {}
+        Fetch-WebAsset $wf (Join-Path $WwwCacheDir $wf) | Out-Null
     }
 }
 
@@ -380,10 +395,7 @@ try {
             $relFile = if ($Path -eq "/") { "index.html" } else { $Path.TrimStart("/") }
             $fullFile = Join-Path $BaseDir $relFile
             if (-not (Test-Path $fullFile -PathType Leaf)) {
-                try {
-                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                    Invoke-WebRequest -Uri "$RemoteBase/$relFile" -OutFile $fullFile -UseBasicParsing -TimeoutSec 8
-                } catch {}
+                Fetch-WebAsset $relFile $fullFile | Out-Null
             }
             if (Test-Path $fullFile -PathType Leaf) {
                 $ext = [System.IO.Path]::GetExtension($fullFile).ToLower()
