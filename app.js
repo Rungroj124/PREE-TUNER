@@ -3149,9 +3149,6 @@ function buildBottomRightNotifier() {
     renderSections();
     window.scrollTo({ top: document.querySelector(".controls-panel").offsetTop - 16, behavior: "smooth" });
   });
-    renderScriptPreview();
-    toggleModal("scriptModal", true);
-  });
 }
 
 function showBottomRightToast(code, text, isApproved) {
@@ -3356,15 +3353,6 @@ function bindEvents() {
   document.getElementById("btnOpenProofModal").addEventListener("click", () => toggleModal("proofModal", true));
   document.getElementById("btnCloseProofModal").addEventListener("click", () => toggleModal("proofModal", false));
   document.getElementById("btnEvaluateProof").addEventListener("click", evaluateProofGate);
-
-  document.querySelectorAll(".s-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".s-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      state.activeScriptTab = tab.dataset.script;
-      renderScriptPreview();
-    });
-  });
 
   document.getElementById("btnRunDnsTest").addEventListener("click", runDnsBenchmark);
 
@@ -3915,37 +3903,4 @@ function getScriptContent(type) {
   ].join("\n");
 }
 
-function renderScriptPreview() {
-  const preview = document.getElementById("scriptPreview");
-  preview.textContent = getScriptContent(state.activeScriptTab);
-}
 
-function copyCurrentScript() {
-  const text = getScriptContent(state.activeScriptTab);
-  navigator.clipboard.writeText(text).then(() => {
-    const btn = document.getElementById("btnCopyScript");
-    const old = btn.textContent;
-    btn.textContent = "✓ คัดลอกลงคลิปบอร์ดแล้ว";
-    setTimeout(() => (btn.textContent = old), 1800);
-  });
-}
-
-function downloadCurrentScript() {
-  const filenames = {
-    audit: "1_Audit_System.ps1",
-    apply: "2_Apply_Verified_Optimization.ps1",
-    fivem: "3_FiveM_Cache_And_Config.bat",
-    verify: "4_Verify_Applied_Settings.ps1"
-  };
-  const fname = filenames[state.activeScriptTab] || "PreeTuner_Script.txt";
-  const content = "\uFEFF" + getScriptContent(state.activeScriptTab);
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fname;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}

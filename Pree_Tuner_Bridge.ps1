@@ -1,8 +1,5 @@
 ﻿param([string]$LaunchDir = "")
 #Requires -RunAsAdministrator
-chcp 65001 | Out-Null
-[Console]::InputEncoding = [System.Text.Encoding]::UTF8
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "SilentlyContinue"
 
@@ -392,6 +389,11 @@ try {
                 continue
             }
 
+            if ($Path -eq "/favicon.ico") {
+                $Context.Response.StatusCode = 204
+                $Context.Response.OutputStream.Close()
+                continue
+            }
             $relFile = if ($Path -eq "/") { "index.html" } else { $Path.TrimStart("/") }
             $fullFile = Join-Path $BaseDir $relFile
             if (-not (Test-Path $fullFile -PathType Leaf)) {
