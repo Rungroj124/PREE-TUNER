@@ -2,10 +2,12 @@
   const CANDIDATE_URLS = ["http://localhost:48920", "http://127.0.0.1:48920"];
   let activeBridgeUrl = CANDIDATE_URLS[0];
   let bridgeOnline = false;
+  let initialCheckDone = false;
+  let hasCompletedInitialScan = false;
+  let isScanning = false;
   let liveVerifyMap = {};
   let modalFilter = "ALL";
   let modalSearch = "";
-  let isScanning = false;
 
   async function bridgeFetch(path, options = {}) {
     let lastErr;
@@ -35,11 +37,200 @@
     toast.className = `pt-toast ${isError ? "toast-undo" : "toast-ok"}`;
     toast.innerHTML = `${code ? `<span class="pt-toast-code">${code}</span>` : ""}<span>${text}</span>`;
     stack.appendChild(toast);
+    while (stack.children.length > 3) {
+      stack.removeChild(stack.firstChild);
+    }
     setTimeout(() => {
       toast.style.opacity = "0";
       toast.style.transition = "opacity 0.25s ease";
       setTimeout(() => toast.remove(), 260);
     }, 4000);
+  }
+
+  function injectScanWaitStyles() {
+    if (document.getElementById("pt-scan-wait-css")) return;
+    const style = document.createElement("style");
+    style.id = "pt-scan-wait-css";
+    style.textContent = `
+      .pt-wait-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(15, 23, 42, 0.68);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        animation: ptFadeIn 0.18s ease-out;
+      }
+      .pt-wait-backdrop.hidden {
+        display: none !important;
+      }
+      .pt-wait-card {
+        background: #ffffff;
+        color: #18181b;
+        border: 1px solid #cbd5e1;
+        border-radius: 16px;
+        max-width: 450px;
+        width: 100%;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.28);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      .pt-wait-spinner {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        border: 4px solid #e2e8f0;
+        border-top-color: #16a34a;
+        animation: ptSpin 0.85s linear infinite;
+      }
+      .pt-wait-spinner.done {
+        border-color: #16a34a;
+        animation: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #dcfce7;
+        color: #166534;
+        font-size: 22px;
+        font-weight: 700;
+      }
+      .pt-wait-title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        color: #0f172a;
+      }
+      .pt-wait-desc {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: #475569;
+      }
+      .pt-wait-bar-track {
+        width: 100%;
+        height: 7px;
+        background: #e2e8f0;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .pt-wait-bar-fill {
+        width: 45%;
+        height: 100%;
+        background: linear-gradient(90deg, #16a34a, #22c55e);
+        border-radius: 999px;
+        animation: ptIndeterminate 1.2s ease-in-out infinite;
+      }
+      .pt-wait-bar-fill.done {
+        width: 100%;
+        animation: none;
+      }
+      @keyframes ptSpin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes ptFadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes ptIndeterminate {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(240%); }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function injectScanWaitModal() {
+    injectScanWaitStyles();
+    if (document.getElementById("ptScanWaitModal")) return;
+    const modal = document.createElement("div");
+    modal.id = "ptScanWaitModal";
+    modal.className = "pt-wait-backdrop hidden";
+    modal.setAttribute("role", "alertdialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "ptWaitTitle");
+    modal.innerHTML = `
+      <div class="pt-wait-card">
+        <div id="ptWaitSpinner" class="pt-wait-spinner"></div>
+        <h3 id="ptWaitTitle" class="pt-wait-title">⏳ ต้องรอให้สแกนเครื่องเสร็จก่อน</h3>
+        <p id="ptWaitDesc" class="pt-wait-desc">
+          ระบบกำลังสแกนตรวจเช็กค่าจริงในเครื่องของคุณทั้งหมด <strong>200 รายการ</strong> เพื่อแยกค่าที่ <strong>"ปรับแล้ว"</strong> และ <strong>"ยังไม่ปรับ"</strong> ให้อัตโนมัติ กรุณารอสักครู่...
+        </p>
+        <div class="pt-wait-bar-track">
+          <div id="ptWaitBarFill" class="pt-wait-bar-fill"></div>
+        </div>
+        <button id="btnDismissScanWait" type="button" class="btn btn-secondary" style="margin-top:4px;">
+          รับทราบ (รอสแกนให้เสร็จ)
+        </button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById("btnDismissScanWait").addEventListener("click", () => {
+      modal.classList.add("hidden");
+    });
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.add("hidden");
+    });
+  }
+
+  function showScanWaitAlert() {
+    const modal = document.getElementById("ptScanWaitModal");
+    if (!modal) return;
+    const spinner = document.getElementById("ptWaitSpinner");
+    const title = document.getElementById("ptWaitTitle");
+    const desc = document.getElementById("ptWaitDesc");
+    const bar = document.getElementById("ptWaitBarFill");
+
+    if (spinner) {
+      spinner.className = "pt-wait-spinner";
+      spinner.textContent = "";
+    }
+    if (title) title.textContent = "⏳ ต้องรอให้สแกนเครื่องเสร็จก่อน";
+    if (desc) {
+      desc.innerHTML =
+        'ระบบกำลังสแกนตรวจเช็กค่าจริงในเครื่องของคุณทั้งหมด <strong>200 รายการ</strong> เพื่อแยกค่าที่ <strong>"ปรับแล้ว"</strong> และ <strong>"ยังไม่ปรับ"</strong> ให้อัตโนมัติ กรุณารอสักครู่...';
+    }
+    if (bar) bar.className = "pt-wait-bar-fill";
+
+    modal.classList.remove("hidden");
+  }
+
+  function finishScanWaitAlert(appliedCount, unappliedCount) {
+    const modal = document.getElementById("ptScanWaitModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+
+    const spinner = document.getElementById("ptWaitSpinner");
+    const title = document.getElementById("ptWaitTitle");
+    const desc = document.getElementById("ptWaitDesc");
+    const bar = document.getElementById("ptWaitBarFill");
+
+    if (spinner) {
+      spinner.className = "pt-wait-spinner done";
+      spinner.textContent = "✓";
+    }
+    if (title) title.textContent = "✅ สแกนเครื่องเสร็จสมบูรณ์แล้ว!";
+    if (desc) {
+      desc.innerHTML = `พบรายการที่ปรับไว้อยู่แล้ว <strong>${appliedCount} รายการ</strong> (อนุมัติให้อัตโนมัติ) และรายการที่ยังไม่ปรับ <strong>${unappliedCount} รายการ</strong> (คุณสามารถกดยืนยันปรับค่าได้ทันที)`;
+    }
+    if (bar) bar.className = "pt-wait-bar-fill done";
+
+    setTimeout(() => {
+      modal.classList.add("hidden");
+    }, 1100);
+  }
+
+  function shouldBlockForPendingScan() {
+    if (isScanning) return true;
+    if (!initialCheckDone) return true;
+    if (bridgeOnline && !hasCompletedInitialScan) return true;
+    return false;
   }
 
   async function downloadBridgeLauncher() {
@@ -86,7 +277,13 @@
     verifyBtn.className = "btn btn-primary";
     verifyBtn.style.background = "#166534";
     verifyBtn.textContent = "🔍 เช็คค่าจริงทั้ง 200 รายการ (แยกปรับแล้ว/ยังไม่ปรับ)";
-    verifyBtn.addEventListener("click", () => runLiveSystemCheck(true));
+    verifyBtn.addEventListener("click", () => {
+      if (isScanning) {
+        showScanWaitAlert();
+        return;
+      }
+      runLiveSystemCheck(true);
+    });
 
     bar.prepend(verifyBtn);
     bar.prepend(dlBridgeBtn);
@@ -131,7 +328,9 @@
     document.body.appendChild(modal);
 
     document.getElementById("btnCloseLvModal").addEventListener("click", () => modal.classList.add("hidden"));
-    modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.add("hidden");
+    });
 
     document.getElementById("lvFilterTabs").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-lv-filter]");
@@ -292,21 +491,37 @@
     });
   }
 
+  let lastComputerName = "";
+
   async function checkBridgeConnection() {
     const badge = document.getElementById("ptBridgeBadge");
     try {
       const res = await bridgeFetch(`/api/ping`);
       const data = await res.json();
       if (data && data.ok) {
+        const wasOffline = !bridgeOnline;
         bridgeOnline = true;
+        initialCheckDone = true;
+        lastComputerName = data.computer || "";
+
         if (badge) {
           badge.className = "pill pill-ok";
-          badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${data.computer})`;
+          if (isScanning) {
+            badge.textContent = `⏳ เชื่อมต่อ Windows Live Bridge แล้ว — กำลังสแกน 200 รายการ...`;
+          } else {
+            badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${lastComputerName})`;
+          }
+        }
+
+        // สแกนค่าจริงทั้ง 200 รายการให้อัตโนมัติทันทีที่เชื่อมต่อ Bridge สำเร็จครั้งแรก
+        if ((wasOffline || !hasCompletedInitialScan) && !hasCompletedInitialScan && !isScanning) {
+          runLiveSystemCheck(false);
         }
         return true;
       }
     } catch {
       bridgeOnline = false;
+      initialCheckDone = true;
       if (badge) {
         badge.className = "pill pill-warn";
         badge.textContent = "🟡 ยังไม่เชื่อมต่อ Live Bridge (กรุณาเปิด Start_Pree_Tuner_Live.bat)";
@@ -337,8 +552,10 @@
         if (liveVerifyMap[item.id]) {
           liveVerifyMap[item.id].applied = true;
         }
+        if (typeof saveState === "function") saveState();
         if (typeof updateStats === "function") updateStats();
         if (typeof renderSections === "function") renderSections();
+        if (typeof renderBottomRightNotifier === "function") renderBottomRightNotifier();
         decorateCardsWithLiveStatus();
         notifyToast(`ปรับลง Windows สำเร็จ: ${item.name}`, item.id, false);
         if (refreshModal) {
@@ -347,10 +564,12 @@
         return true;
       } else {
         notifyToast(`ปรับไม่สำเร็จ (${data.error || "ไม่รองรับบนเครื่องนี้"})`, item.id, true);
+        if (btnEl) btnEl.textContent = "ยืนยันปรับค่า";
         return false;
       }
     } catch {
       notifyToast("ขาดการเชื่อมต่อกับ Live Bridge", item.id, true);
+      if (btnEl) btnEl.textContent = "ยืนยันปรับค่า";
       return false;
     } finally {
       if (btnEl) btnEl.disabled = false;
@@ -358,7 +577,10 @@
   }
 
   async function runLiveSystemCheck(openModal = true) {
-    if (isScanning) return;
+    if (isScanning) {
+      showScanWaitAlert();
+      return;
+    }
 
     if (!bridgeOnline) {
       const ok = await checkBridgeConnection();
@@ -369,8 +591,13 @@
     }
 
     isScanning = true;
+    const badge = document.getElementById("ptBridgeBadge");
     const checkBtn = document.getElementById("btnLiveSystemCheck");
     const rescanBtn = document.getElementById("btnRescanLiveModal");
+    if (badge) {
+      badge.className = "pill pill-ok";
+      badge.textContent = "⏳ เชื่อมต่อ Windows Live Bridge แล้ว — กำลังสแกน 200 รายการ...";
+    }
     if (checkBtn) {
       checkBtn.disabled = true;
       checkBtn.textContent = "⏳ กำลังสแกนค่าจริงทั้ง 200 รายการ...";
@@ -385,17 +612,25 @@
       const data = await res.json();
       if (data && data.ok && data.itemsMap) {
         liveVerifyMap = data.itemsMap;
+        hasCompletedInitialScan = true;
+
+        // แยกสถานะตามค่าจริงในเครื่องผู้ใช้:
+        // - ถ้าปรับไว้อยู่แล้ว (info.applied === true) -> ขึ้นว่าอนุมัติ/ปรับแล้ว
+        // - ถ้ายังไม่ปรับ (info.applied === false) -> คง approved = false ปล่อยไว้ให้ผู้ใช้กดปรับเอง
         if (typeof OPTIMIZATION_ITEMS !== "undefined") {
           OPTIMIZATION_ITEMS.forEach((item) => {
             const info = liveVerifyMap[item.id];
             if (info) {
               item.audited = true;
-              item.approved = !!info.applied;
+              item.approved = Boolean(info.applied);
             }
           });
         }
+
+        if (typeof saveState === "function") saveState();
         if (typeof updateStats === "function") updateStats();
         if (typeof renderSections === "function") renderSections();
+        if (typeof renderBottomRightNotifier === "function") renderBottomRightNotifier();
         decorateCardsWithLiveStatus();
 
         const all = getMerged200Items();
@@ -412,15 +647,23 @@
           summary.innerHTML = `<strong>ผลตรวจค่าจริงในเครื่องครบทั้ง 200 รายการ (เวลา ${data.timestamp}):</strong> 🟢 ปรับแล้ว <strong style="color:var(--status-ok-text);">${appliedCount} รายการ</strong> &nbsp;|&nbsp; 🟡 ยังไม่ปรับ <strong style="color:#b45309;">${unappliedCount} รายการ</strong>`;
         }
         renderVerifyModalList();
+        finishScanWaitAlert(appliedCount, unappliedCount);
 
         if (openModal) {
           document.getElementById("liveVerifyModal").classList.remove("hidden");
         }
       }
     } catch (err) {
+      hasCompletedInitialScan = true;
+      const waitModal = document.getElementById("ptScanWaitModal");
+      if (waitModal) waitModal.classList.add("hidden");
       notifyToast(`เกิดข้อผิดพลาดระหว่างอ่านค่าจริงจากเครื่อง (${err.message || ""})`, "", true);
     } finally {
       isScanning = false;
+      if (badge && bridgeOnline) {
+        badge.className = "pill pill-ok";
+        badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${lastComputerName})`;
+      }
       if (checkBtn) {
         checkBtn.disabled = false;
         checkBtn.textContent = "🔍 เช็คค่าจริงทั้ง 200 รายการ (แยกปรับแล้ว/ยังไม่ปรับ)";
@@ -433,6 +676,10 @@
   }
 
   async function autoFixAllUnapplied() {
+    if (shouldBlockForPendingScan()) {
+      showScanWaitAlert();
+      return;
+    }
     const unapplied = getMerged200Items().filter((r) => !r.applied && !r.proofLocked);
     if (!unapplied.length) {
       notifyToast("รายการทั่วไปปรับติดครบหมดแล้ว!");
@@ -480,22 +727,45 @@
     }
   }
 
+  // ดักจับการคลิกปุ่ม "ยืนยันปรับค่า" และ "ตรวจค่าเดิม" (Capture Phase)
   document.addEventListener(
     "click",
     async (e) => {
-      const approveBtn = e.target.closest('[data-action="toggle-approve"]');
+      const approveBtn = e.target.closest('[data-action="approve"], [data-action="toggle-approve"]');
+      const auditBtn = e.target.closest('[data-action="audit"]');
+      const fullAuditBtn = e.target.closest("#btnRunFullAudit");
+
+      // 1. หากระบบกำลังสแกนเครื่องอยู่ (หรือเพิ่งเข้าหน้าเว็บและกำลังเริ่มสแกนอัตโนมัติ)
+      // ให้ขึ้นแจ้งเตือนกลางจอว่าต้องรอสแกนเครื่องเสร็จก่อน
+      if ((approveBtn || auditBtn || fullAuditBtn) && shouldBlockForPendingScan()) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        showScanWaitAlert();
+        return;
+      }
+
+      // 2. เมื่อสแกนเสร็จแล้ว และผู้ใช้กดปุ่ม "ยืนยันปรับค่า"
       if (approveBtn && typeof OPTIMIZATION_ITEMS !== "undefined") {
         const id = approveBtn.getAttribute("data-id");
         const item = OPTIMIZATION_ITEMS.find((x) => x.id === id);
-        if (item && !item.approved && !item.proofLocked) {
+        if (item && bridgeOnline && !item.proofLocked) {
           e.stopImmediatePropagation();
           e.preventDefault();
+          if (item.approved && liveVerifyMap[item.id] && liveVerifyMap[item.id].applied) {
+            notifyToast(`รายการนี้ปรับค่าใน Windows เรียบร้อยแล้ว (${item.name})`, item.id, false);
+            return;
+          }
           await applySingleItemLive(item, approveBtn, false);
         }
       }
 
+      // 3. ปุ่มปรับค่าทันทีภายในหน้าต่าง Modal ผลตรวจ 200 รายการ
       const lvFixBtn = e.target.closest("[data-lv-fix]");
       if (lvFixBtn) {
+        if (shouldBlockForPendingScan()) {
+          showScanWaitAlert();
+          return;
+        }
         const code = lvFixBtn.getAttribute("data-lv-fix");
         const row = getMerged200Items().find((x) => x.code === code);
         if (row) {
@@ -503,6 +773,7 @@
         }
       }
 
+      // 4. ปุ่มเลื่อนไปยังการ์ดรายการนั้น
       const lvJumpBtn = e.target.closest("[data-lv-jump]");
       if (lvJumpBtn) {
         const code = lvJumpBtn.getAttribute("data-lv-jump");
@@ -517,6 +788,7 @@
   window.addEventListener("DOMContentLoaded", () => {
     injectTopbarControls();
     injectVerifyModal();
+    injectScanWaitModal();
     const container = document.getElementById("sectionsContainer");
     if (container) observer.observe(container, { childList: true, subtree: true });
     checkBridgeConnection();
