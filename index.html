@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pree Tuner — ระบบวิเคราะห์และปรับแต่งเครือข่ายและ FPS</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">P</div>
+        <div>
+          <h1 class="brand-title">Pree Tuner</h1>
+          <p class="brand-subtitle">ระบบตรวจสอบก่อนปรับแต่ง (Pre-Audit &amp; Proof-Gate) • 200 พารามิเตอร์ใช้งานจริงสำหรับ FiveM</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnRunFullAudit" class="btn btn-secondary" type="button">
+          1. ตรวจสอบค่าเดิมทั้งหมด (Pre-Audit)
+        </button>
+        <button id="btnOpenProofModal" class="btn btn-warning" type="button">
+          2. พิสูจน์เงื่อนไขเครือข่าย (Proof-Gate)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-layout">
+
+    <section class="kpi-grid" aria-label="สรุปสถานะการตรวจสอบ">
+      <article class="kpi-card">
+        <span class="kpi-label">รายการปรับแต่งทั้งหมด</span>
+        <strong class="kpi-value" id="statTotal">200</strong>
+        <span class="kpi-meta">Network 83 • FiveM FPS 117</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">ตรวจสอบค่าเดิมแล้ว (Audited)</span>
+        <strong class="kpi-value" id="statAudited">0 / 200</strong>
+        <span class="kpi-meta" id="statAuditedPct">0% พร้อมเปรียบเทียบค่าเดิม-ใหม่</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">รายการติด Proof-Gate Lock</span>
+        <strong class="kpi-value" id="statLocked">5</strong>
+        <span class="kpi-meta">Nagle, TFO, MTU, Delayed ACK (ห้ามปรับเหมารวม)</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">อนุมัติใช้งานจริง (Approved)</span>
+        <strong class="kpi-value" id="statApproved">0</strong>
+        <span class="kpi-meta">ผ่านการตรวจสอบ + ทดสอบหลังปรับ</span>
+      </article>
+    </section>
+
+    <section class="panel lab-panel">
+      <div class="panel-header">
+        <div>
+          <h2>ห้องปฏิบัติการทดสอบสดในเบราว์เซอร์ (Live Diagnostics Lab)</h2>
+          <p>วัดค่า Latency, Jitter, DNS Resolver และ Mouse Polling Rate จริงก่อนตัดสินใจปรับค่า</p>
+        </div>
+        <span class="pill pill-neutral">Real-Time Telemetry</span>
+      </div>
+
+      <div class="lab-grid">
+
+        <div class="lab-card">
+          <div class="lab-card-head">
+            <h3>DNS &amp; Endpoint Latency / Jitter Benchmark</h3>
+            <button id="btnRunDnsTest" class="btn btn-sm btn-primary" type="button">เริ่มวัดค่า DNS &amp; Jitter</button>
+          </div>
+          <p class="lab-desc">ยิงคำขอ HTTPS จริงไปยัง Cloudflare (1.1.1.1), Google (8.8.8.8) และ Quad9 (9.9.9.9) 5 รอบเพื่อคำนวณค่าเฉลี่ยและ Jitter</p>
+          <div class="dns-results" id="dnsResults">
+            <div class="dns-row">
+              <span>Cloudflare (1.1.1.1)</span>
+              <strong id="dnsCf">รอทดสอบ</strong>
+            </div>
+            <div class="dns-row">
+              <span>Google DNS (8.8.8.8)</span>
+              <strong id="dnsGg">รอทดสอบ</strong>
+            </div>
+            <div class="dns-row">
+              <span>Quad9 (9.9.9.9)</span>
+              <strong id="dnsQ9">รอทดสอบ</strong>
+            </div>
+            <div class="dns-row highlight">
+              <span>Jitter เฉลี่ย &amp; สถานะ Proof-Gate</span>
+              <strong id="dnsJitter">ยังไม่ทดสอบ</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-card">
+          <div class="lab-card-head">
+            <h3>Mouse Polling Rate Diagnostics (F.1)</h3>
+            <button id="btnResetMouse" class="btn btn-sm btn-secondary" type="button">รีเซ็ตค่าเมาส์</button>
+          </div>
+          <p class="lab-desc">ขยับเมาส์เป็นวงกลมเร็วๆ ภายในกรอบด้านล่างเพื่อวัดอัตราการส่งข้อมูลจริง (Hz) สำหรับ FiveM</p>
+          <div id="mousePad" class="mouse-pad" tabindex="0">
+            <div class="mouse-metrics">
+              <div>
+                <span class="m-label">Polling Rate ปัจจุบัน</span>
+                <strong id="mouseHz">0 Hz</strong>
+              </div>
+              <div>
+                <span class="m-label">ค่าสูงสุด (Peak)</span>
+                <strong id="mousePeak">0 Hz</strong>
+              </div>
+              <div>
+                <span class="m-label">Interval</span>
+                <strong id="mouseMs">0.00 ms</strong>
+              </div>
+            </div>
+            <small class="mouse-hint">เลื่อนเมาส์ในพื้นที่นี้เพื่อวัดค่า Polling Rate (125Hz / 500Hz / 1000Hz / 4000Hz+)</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel controls-panel">
+      <div class="domain-tabs" role="tablist">
+        <button class="tab-btn active" data-domain="ALL" type="button">ทั้งหมด (200)</button>
+        <button class="tab-btn" data-domain="NET" type="button">1. Network Optimization (83)</button>
+        <button class="tab-btn" data-domain="FPS" type="button">2. FPS &amp; FiveM Optimization (117)</button>
+      </div>
+
+      <div class="filter-row">
+        <input id="searchInput" type="search" class="input-control" placeholder="ค้นหาพารามิเตอร์ เช่น TCP Auto-Tuning, Nagle, MTU, FiveM Cache, HAGS, VRAM..." />
+        <select id="sectionFilter" class="input-control">
+          <option value="ALL">ทุกหมวดย่อย (A - G)</option>
+        </select>
+        <select id="statusFilter" class="input-control">
+          <option value="ALL">ทุกสถานะ</option>
+          <option value="PENDING">รอตรวจสอบค่าเดิม</option>
+          <option value="AUDITED">ตรวจสอบแล้ว (พร้อมปรับ)</option>
+          <option value="LOCKED">ติด Proof-Gate Lock</option>
+          <option value="APPROVED">อนุมัติและทดสอบแล้ว</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="sectionsContainer" class="sections-list" aria-live="polite"></section>
+  </main>
+
+  <div id="proofModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="proofModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="proofModalTitle">ระบบพิสูจน์เงื่อนไขเครือข่าย (Mandatory Proof-Gate Verification)</h3>
+          <p>ตามข้อกำหนด: ห้ามปิด Nagle, เปิด TCP Fast Open หรือเปลี่ยน MTU แบบเหมารวมโดยไม่พิสูจน์ผลทดสอบ</p>
+        </div>
+        <button id="btnCloseProofModal" class="btn-icon" type="button" aria-label="ปิดหน้าต่าง">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="proof-form-grid">
+          <label class="field-group">
+            <span>1. Packet Loss (%) จากการ Ping เซิร์ฟเวอร์ FiveM 100 แพ็กเก็ต</span>
+            <input id="inpPacketLoss" type="number" step="0.1" min="0" max="100" value="0.0" class="input-control" />
+          </label>
+          <label class="field-group">
+            <span>2. Network Jitter (ms) ค่าความแกว่งของ Latency</span>
+            <input id="inpJitter" type="number" step="0.5" min="0" max="500" value="3.2" class="input-control" />
+          </label>
+          <label class="field-group">
+            <span>3. ค่า MTU สูงสุดที่ไม่เกิด Fragmentation (DF-Bit Test: ping -f -l)</span>
+            <input id="inpMtuPayload" type="number" step="1" min="576" max="1472" value="1472" class="input-control" />
+          </label>
+          <label class="field-group">
+            <span>4. การตอบสนอง TCP Fast Open (SYN-ACK Cookie Support)</span>
+            <select id="inpTfoSupport" class="input-control">
+              <option value="SUPPORTED">รองรับ (ISP/Router ไม่บล็อก TCP Options)</option>
+              <option value="BLOCKED">ถูกบล็อก / Timeout (Middlebox Drop)</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="proofEvaluationBox" class="proof-result-box">
+          กดปุ่ม "ประเมินผลและปลดล็อกตามหลักฐาน" เพื่อวิเคราะห์ว่าเครือข่ายของคุณเหมาะกับการปรับค่าใดบ้าง
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button id="btnEvaluateProof" class="btn btn-primary" type="button">ประเมินผลและปลดล็อกตามหลักฐาน</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+  <script src="live_bridge.js" defer></script>
+</body>
+</html>
