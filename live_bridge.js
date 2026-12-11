@@ -8,6 +8,7 @@
   let liveVerifyMap = {};
   let modalFilter = "ALL";
   let modalSearch = "";
+  let lastComputerName = "";
 
   async function bridgeFetch(path, options = {}) {
     let lastErr;
@@ -55,7 +56,7 @@
       .pt-wait-backdrop {
         position: fixed;
         inset: 0;
-        z-index: 9999;
+        z-index: 99999;
         background: rgba(15, 23, 42, 0.68);
         backdrop-filter: blur(4px);
         display: flex;
@@ -491,8 +492,6 @@
     });
   }
 
-  let lastComputerName = "";
-
   async function checkBridgeConnection() {
     const badge = document.getElementById("ptBridgeBadge");
     try {
@@ -504,18 +503,16 @@
         initialCheckDone = true;
         lastComputerName = data.computer || "";
 
-        if (badge) {
-          badge.className = "pill pill-ok";
-          if (isScanning) {
-            badge.textContent = `⏳ เชื่อมต่อ Windows Live Bridge แล้ว — กำลังสแกน 200 รายการ...`;
-          } else {
-            badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${lastComputerName})`;
-          }
-        }
-
-        // สแกนค่าจริงทั้ง 200 รายการให้อัตโนมัติทันทีที่เชื่อมต่อ Bridge สำเร็จครั้งแรก
         if ((wasOffline || !hasCompletedInitialScan) && !hasCompletedInitialScan && !isScanning) {
-          runLiveSystemCheck(false);
+          isScanning = true;
+          if (badge) {
+            badge.className = "pill pill-ok";
+            badge.textContent = "⏳ เชื่อมต่อ Windows Live Bridge แล้ว — กำลังสแกน 200 รายการ...";
+          }
+          runLiveSystemCheck(false, true);
+        } else if (badge && !isScanning) {
+          badge.className = "pill pill-ok";
+          badge.textContent = `🟢 เชื่อมต่อ Windows Live Bridge แล้ว (${lastComputerName})`;
         }
         return true;
       }
@@ -576,8 +573,8 @@
     }
   }
 
-  async function runLiveSystemCheck(openModal = true) {
-    if (isScanning) {
+  async function runLiveSystemCheck(openModal = true, alreadyLocked = false) {
+    if (isScanning && !alreadyLocked) {
       showScanWaitAlert();
       return;
     }
@@ -585,6 +582,7 @@
     if (!bridgeOnline) {
       const ok = await checkBridgeConnection();
       if (!ok) {
+        isScanning = false;
         if (openModal) notifyToast("กรุณาเปิดไฟล์ Start_Pree_Tuner_Live.bat แล้วลองใหม่อีกครั้ง", "", true);
         return;
       }
@@ -614,9 +612,6 @@
         liveVerifyMap = data.itemsMap;
         hasCompletedInitialScan = true;
 
-        // แยกสถานะตามค่าจริงในเครื่องผู้ใช้:
-        // - ถ้าปรับไว้อยู่แล้ว (info.applied === true) -> ขึ้นว่าอนุมัติ/ปรับแล้ว
-        // - ถ้ายังไม่ปรับ (info.applied === false) -> คง approved = false ปล่อยไว้ให้ผู้ใช้กดปรับเอง
         if (typeof OPTIMIZATION_ITEMS !== "undefined") {
           OPTIMIZATION_ITEMS.forEach((item) => {
             const info = liveVerifyMap[item.id];
@@ -654,7 +649,6 @@
         }
       }
     } catch (err) {
-      hasCompletedInitialScan = true;
       const waitModal = document.getElementById("ptScanWaitModal");
       if (waitModal) waitModal.classList.add("hidden");
       notifyToast(`เกิดข้อผิดพลาดระหว่างอ่านค่าจริงจากเครื่อง (${err.message || ""})`, "", true);
@@ -727,24 +721,25 @@
     }
   }
 
-  // ดักจับการคลิกปุ่ม "ยืนยันปรับค่า" และ "ตรวจค่าเดิม" (Capture Phase)
-  document.addEventListener(
+  // ดักจับคลิกที่ระดับ window (ทำงานก่อน listener ของ app.js ทุกตัว)
+  window.addEventListener(
     "click",
     async (e) => {
-      const approveBtn = e.target.closest('[data-action="approve"], [data-action="toggle-approve"]');
-      const auditBtn = e.target.closest('[data-action="audit"]');
-      const fullAuditBtn = e.target.closest("#btnRunFullAudit");
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
 
-      // 1. หากระบบกำลังสแกนเครื่องอยู่ (หรือเพิ่งเข้าหน้าเว็บและกำลังเริ่มสแกนอัตโนมัติ)
-      // ให้ขึ้นแจ้งเตือนกลางจอว่าต้องรอสแกนเครื่องเสร็จก่อน
-      if ((approveBtn || auditBtn || fullAuditBtn) && shouldBlockForPendingScan()) {
+      const approveBtn = target.closest('[data-action="approve"], [data-action="toggle-approve"]');
+      const auditBtn = target.closest('[data-action="audit"]');
+      const fullAuditBtn = target.closest("#btnRunFullAudit");
+      const lvFixBtn = target.closest("[data-lv-fix]");
+
+      if ((approveBtn || auditBtn || fullAuditBtn || lvFixBtn) && shouldBlockForPendingScan()) {
         e.stopImmediatePropagation();
         e.preventDefault();
         showScanWaitAlert();
         return;
       }
 
-      // 2. เมื่อสแกนเสร็จแล้ว และผู้ใช้กดปุ่ม "ยืนยันปรับค่า"
       if (approveBtn && typeof OPTIMIZATION_ITEMS !== "undefined") {
         const id = approveBtn.getAttribute("data-id");
         const item = OPTIMIZATION_ITEMS.find((x) => x.id === id);
@@ -759,13 +754,7 @@
         }
       }
 
-      // 3. ปุ่มปรับค่าทันทีภายในหน้าต่าง Modal ผลตรวจ 200 รายการ
-      const lvFixBtn = e.target.closest("[data-lv-fix]");
       if (lvFixBtn) {
-        if (shouldBlockForPendingScan()) {
-          showScanWaitAlert();
-          return;
-        }
         const code = lvFixBtn.getAttribute("data-lv-fix");
         const row = getMerged200Items().find((x) => x.code === code);
         if (row) {
@@ -773,8 +762,7 @@
         }
       }
 
-      // 4. ปุ่มเลื่อนไปยังการ์ดรายการนั้น
-      const lvJumpBtn = e.target.closest("[data-lv-jump]");
+      const lvJumpBtn = target.closest("[data-lv-jump]");
       if (lvJumpBtn) {
         const code = lvJumpBtn.getAttribute("data-lv-jump");
         if (code) jumpToCardByCode(code);
