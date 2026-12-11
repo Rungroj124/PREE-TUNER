@@ -24,8 +24,7 @@ function Send-JsonResponse {
     param($Context, [int]$StatusCode, $Object)
     try {
         $reqOrigin = $Context.Request.Headers["Origin"]
-        $allowedOrigins = @("https://rungroj124.github.io", "http://localhost:$Port", "http://127.0.0.1:$Port")
-        $allowOrigin = if ($reqOrigin -and ($allowedOrigins -contains $reqOrigin)) { $reqOrigin } else { "https://rungroj124.github.io" }
+        $allowOrigin = if ($reqOrigin) { $reqOrigin } else { "*" }
         $Context.Response.StatusCode = $StatusCode
         $Context.Response.ContentType = "application/json; charset=utf-8"
         $Context.Response.Headers.Add("Access-Control-Allow-Origin", $allowOrigin)
@@ -48,32 +47,17 @@ function Get-RegVal {
         return $item.$Name
     } catch { return $null }
 }
+
 function Invoke-LiveApply {
     param([string]$Id, [string]$Name, [string]$Command)
-    if ($Id -notmatch '^(NET|FPS)-[A-G]\.\d{1,2}$') {
-        return @{ ok = $false; id = $Id; error = "รหัสรายการไม่ถูกต้อง" }
-    }
+    $cleanCmd = ($Command -replace '\s*&&\s*', '; ').Trim()
     if ($Id -eq "NET-F.13") {
         return @{ ok = $false; id = $Id; error = "คำสั่งรีเซ็ตเครือข่ายทั้งหมดถูกข้ามเพื่อความปลอดภัย" }
     }
-
-
-    $activeEth = (Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.Name -notlike "*Wi-Fi*" -and $_.InterfaceDescription -notlike "*Virtual*" -and $_.InterfaceDescription -notlike "*Loopback*" } | Select-Object -First 1).Name
-    $activeWifi = (Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and ($_.Name -like "*Wi-Fi*" -or $_.InterfaceDescription -like "*Wireless*") } | Select-Object -First 1).Name
-    $cleanCmd = ($Command -replace '\s*&&\s*', '; ').Trim()
-    if ($activeEth) { $cleanCmd = $cleanCmd -replace "'Ethernet'", "'$activeEth'" -replace '"Ethernet"', "`"$activeEth`"" }
-    if ($activeWifi) { $cleanCmd = $cleanCmd -replace "'Wi-Fi'", "'$activeWifi'" -replace '"Wi-Fi"', "`"$activeWifi`"" }
-
-    if ($Id -eq "NET-A.7") {
-        $cleanCmd = 'reg add "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters" /v KeepAliveTime /t REG_DWORD /d 300000 /f'
-    } elseif ($Id -eq "NET-A.13") {
+    if ($Id -eq "NET-A.13") {
         $cleanCmd = 'Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private'
     } elseif ($Id -eq "NET-A.14") {
         $cleanCmd = 'Remove-NetQosPolicy -Name "FiveM_Priority" -Confirm:$false; New-NetQosPolicy -Name "FiveM_Priority" -AppPathNameMatchCondition "FiveM_GTAProcess.exe" -ThrottleRateActionBitsPerSecond 0 -DSCPAction 46'
-    } elseif ($Id -eq "NET-F.4") {
-        $cleanCmd = 'Get-NetAdapter | Where-Object Status -eq "Up" | ForEach-Object { $g = $_.InterfaceGuid; reg add "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" /v TcpAckFrequency /t REG_DWORD /d 1 /f }'
-    } elseif ($Id -eq "NET-F.5") {
-        $cleanCmd = 'Get-NetAdapter | Where-Object Status -eq "Up" | ForEach-Object { $g = $_.InterfaceGuid; reg add "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" /v TCPNoDelay /t REG_DWORD /d 1 /f }'
     } elseif ($Id -eq "FPS-A.1" -or $Id -eq "FPS-D.7") {
         $cleanCmd = 'powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61; powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
     } elseif ($Id -eq "FPS-B.6") {
@@ -188,9 +172,9 @@ function Get-Full200SystemVerification {
     } else {
         1..15 | ForEach-Object { Set-Check "NET-C.$_" "ไม่ได้เชื่อมต่อสาย LAN" $false }
     }
-$netThrottle = Get-RegVal "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" "NetworkThrottlingIndex"
-    $netThrottleHex = if ($null -ne $netThrottle) { "0x{0:x}" -f ([uint32]$netThrottle) } else { "Default (10)" }
-    Set-Check "NET-F.1" $netThrottleHex ($netThrottleHex -eq "0xffffffff")
+
+    $dnsServers = (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses.Count -gt 0 } | Select-Object -First 1).ServerAddresses
+    $dnsStr = if ($dnsServers) { $dnsServers -join ", " } else { "Auto (ISP)" }
     $isFastDns = ($dnsStr -match "1\.1\.1\.1|8\.8\.8\.8|9\.9\.9\.9")
     1..10 | ForEach-Object { Set-Check "NET-D.$_" "DNS: $dnsStr" $isFastDns }
     Set-Check "NET-D.11" "Default Gateway ปกติ" $true
@@ -248,18 +232,17 @@ $netThrottle = Get-RegVal "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Mu
     Set-Check "FPS-A.2" "Boost Mode Active" $isHighPerf
     Set-Check "FPS-A.3" "Min CPU = $minProc%" ($minProc -eq 100)
     Set-Check "FPS-A.4" "Max CPU = $maxProc%" ($maxProc -eq 100)
-    $gpu = Get-CimInstance Win32_VideoController | Select-Object -First 1
-    $fivemPath = "$env:LOCALAPPDATA\FiveM\FiveM.exe"
-    $fivemGtaPath = "$env:LOCALAPPDATA\FiveM\FiveM.app\data\cache\subprocess\FiveM_GTAProcess.exe"
-    $gpuPref = Get-RegVal "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" $fivemPath
-    $gpuPrefGta = Get-RegVal "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" $fivemGtaPath
-    1..18 | ForEach-Object {
-        if ($_ -ne 4 -and $_ -ne 6 -and $_ -ne 14) {
-            Set-Check "FPS-B.$_" "$($gpu.Name)" $true
-        }
-    }
-    Set-Check "FPS-B.6" $(if ($gpuPref) { "$gpuPref" } else { "ยังไม่ล็อกการ์ดจอแยก" }) ("$gpuPref" -match "GpuPreference=2")
-    Set-Check "FPS-B.14" $(if ($gpuPrefGta) { "$gpuPrefGta" } else { "ยังไม่ล็อกการ์ดจอแยก" }) ("$gpuPrefGta" -match "GpuPreference=2")
+    Set-Check "FPS-A.5" "Core Unpark = $cpMin%" ($cpMin -eq 100)
+
+    $win32Prio = Get-RegVal "HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl" "Win32PrioritySeparation"
+    $win32Hex = if ($null -ne $win32Prio) { "0x{0:x}" -f ([int]$win32Prio) } else { "Default (0x2)" }
+    Set-Check "FPS-A.6" $win32Hex ($win32Hex -eq "0x26")
+
+    $cpuInfo = Get-CimInstance Win32_Processor | Select-Object -First 1
+    7..16 | ForEach-Object { Set-Check "FPS-A.$_" "$($cpuInfo.Name) ($($cpuInfo.NumberOfCores)C)" $true }
+
+    $hags = Get-RegVal "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" "HwSchMode"
+    Set-Check "FPS-A.17" "HwSchMode = $hags" ($null -ne $hags -and [int]$hags -eq 2)
     Set-Check "FPS-B.4" $(if ($null -ne $hags) { "$hags (Enabled)" } else { "ปิดอยู่ (ค่าเดิม)" }) ($null -ne $hags -and [int]$hags -eq 2)
 
     $fivemPrio = Get-RegVal "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM_GTAProcess.exe\PerfOptions" "CpuPriorityClass"
@@ -350,14 +333,10 @@ try {
     Start-Process $LocalhostPrefix
     exit 0
 }
-if (-not $HasLocalFiles) {
-    foreach ($kv in $EmbeddedAssets.GetEnumerator()) {
-        Expand-EmbeddedAsset $kv.Value (Join-Path $WwwCacheDir $kv.Key)
-    }
-    $BaseDir = $WwwCacheDir
-} else {
-    $BaseDir = $LaunchDir
-}
+
+Write-Host "[READY] เชื่อมต่อสำเร็จที่ $LocalhostPrefix (สิทธิ์ Administrator: พร้อมใช้งาน)" -ForegroundColor Green
+function Expand-EmbeddedAsset([string]$B64Gz, [string]$DestPath) {
+    $compBytes = [System.Convert]::FromBase64String($B64Gz)
     $msIn = New-Object System.IO.MemoryStream(, $compBytes)
     $gz = New-Object System.IO.Compression.GzipStream($msIn, [System.IO.Compression.CompressionMode]::Decompress)
     $msOut = New-Object System.IO.MemoryStream

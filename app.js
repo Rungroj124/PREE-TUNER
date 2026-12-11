@@ -3559,7 +3559,6 @@ function evaluateProofGate() {
   OPTIMIZATION_ITEMS.forEach((item) => {
     if (item.id === "NET-F.4" || item.id === "NET-F.5") {
       item.proofLocked = !nagleSafe;
-      if (item.proofLocked) item.approved = false;
       item.audited = true;
       item.targetVal = nagleSafe
         ? "TCPNoDelay=1 / TcpAckFrequency=1 (ผ่านเกณฑ์พิสูจน์เสถียรภาพ)"
@@ -3570,7 +3569,6 @@ function evaluateProofGate() {
     }
     if (item.id === "NET-A.6") {
       item.proofLocked = !tfoSafe;
-      if (item.proofLocked) item.approved = false;
       item.audited = true;
       item.targetVal = tfoSafe
         ? "fastopen=enabled (ผ่านการทดสอบ SYN-ACK Cookie)"
@@ -3581,7 +3579,6 @@ function evaluateProofGate() {
     }
     if (item.id === "NET-E.6" || item.id === "NET-E.7") {
       item.proofLocked = !mtuSafe;
-      if (item.proofLocked) item.approved = false;
       item.audited = true;
       item.targetVal = mtuSafe
         ? `MTU = ${calculatedMtu} Bytes (Payload ${payload} + 28 Header)`
@@ -3620,7 +3617,7 @@ async function runDnsBenchmark() {
     { id: "dnsQ9", name: "Quad9", url: "https://dns.quad9.net:5053/dns-query?name=cfx.re&type=A" }
   ];
 
- const epResults = [];
+  const allSamples = [];
 
   for (const ep of endpoints) {
     const times = [];
@@ -3636,22 +3633,18 @@ async function runDnsBenchmark() {
     }
     const valid = times.filter((t) => t < 900);
     const avg = valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : 0;
-    if (valid.length) {
-      epResults.push({ id: ep.id, avg, valid });
-    }
+    allSamples.push(...valid);
     document.getElementById(ep.id).textContent = valid.length
       ? `${avg.toFixed(1)} ms (Min ${Math.min(...valid).toFixed(1)} ms)`
       : "ไม่สามารถเข้าถึง Endpoint";
   }
 
-  if (epResults.length > 0) {
-    epResults.sort((a, b) => a.avg - b.avg);
-    const bestSamples = epResults[0].valid;
+  if (allSamples.length > 1) {
     let diffSum = 0;
-    for (let i = 1; i < bestSamples.length; i++) {
-      diffSum += Math.abs(bestSamples[i] - bestSamples[i - 1]);
+    for (let i = 1; i < allSamples.length; i++) {
+      diffSum += Math.abs(allSamples[i] - allSamples[i - 1]);
     }
-    const jitter = bestSamples.length > 1 ? diffSum / (bestSamples.length - 1) : 0;
+    const jitter = diffSum / (allSamples.length - 1);
     document.getElementById("dnsJitter").textContent = `${jitter.toFixed(2)} ms (${jitter <= 12 ? "เสถียรดีมาก" : "ค่อนข้างแกว่ง"})`;
     document.getElementById("inpJitter").value = jitter.toFixed(1);
   }
