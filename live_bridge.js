@@ -8,6 +8,12 @@
   let firstConnected = false;
 
   async function bridgeFetch(path, options = {}) {
+    if (window.location.port === "48920") {
+      try {
+        const sameRes = await fetch(path, options);
+        if (sameRes.ok) return sameRes;
+      } catch {}
+    }
     let lastErr;
     const urls = [activeBridgeUrl, ...CANDATE_URLS.filter((u) => u !== activeBridgeUrl)];
     for (const base of urls) {
